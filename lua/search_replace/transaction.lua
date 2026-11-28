@@ -130,13 +130,13 @@ function M.plan(matches, pattern, replacement, global, opts)
         end
         for _, occurrence in ipairs(occurrences) do
           local computed, err = line and engine.compute(pattern, replacement, occurrence, line, false)
+          -- On an unchanged line (expanded), an occurrence that cannot be
+          -- anchored is not a real match as :s would see it: skip it silently.
           if computed then
             computed.target, computed.bufnr = target, target.bufnr
             computed.filename, computed.lnum = match.filename, match.lnum
             operations[#operations + 1] = computed
           elseif not expanded then
-            -- On an unchanged line an occurrence that cannot be anchored is
-            -- not a real match (as :s would see it): skip it.
             failures[#failures + 1] = { match = match, error = err or "missing line" }
           end
         end
