@@ -3,7 +3,8 @@ local engine = require("search_replace.engine")
 local M = {}
 local uv = vim.uv
 local scan_budget_ns = 1e6
-local progress_interval_ns = 30e6
+-- How often partial results are published while a search runs.
+local progress_interval_ns = 150e6
 
 local function add_file(state, filename)
   local record = state.files_by_name[filename]
