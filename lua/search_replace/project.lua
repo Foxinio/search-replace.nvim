@@ -233,7 +233,7 @@ function M.search(state, config, done, progress)
     state.matches = {}
     return done({}, nil, generation)
   end
-  if pattern:find("\n", 1, true) or pattern:find([[\_]], 1, true) then
+  if engine.multiline(pattern) then
     return done({}, "multiline patterns are not supported", generation)
   end
   local regex_err = engine.validate(pattern)
