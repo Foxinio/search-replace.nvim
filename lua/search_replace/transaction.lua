@@ -121,7 +121,10 @@ function M.plan(matches, pattern, replacement, global, opts)
         failures[#failures + 1] = { match = match, error = target.error }
       else
         local line = target_line(target, match.lnum)
-        local computed, err = line and engine.compute(pattern, replacement, match, line, global)
+        -- Not `line and engine.compute(...)`: that keeps only the first result
+        -- and loses the error message.
+        local computed, err
+        if line then computed, err = engine.compute(pattern, replacement, match, line, global) end
         if not computed then
           failures[#failures + 1] = { match = match, error = err or "missing line" }
         else
