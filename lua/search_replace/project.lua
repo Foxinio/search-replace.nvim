@@ -81,8 +81,23 @@ local function occurrence(record, lnum, line, match)
   return match
 end
 
+-- A regex compiled once per pattern, to skip lines that cannot match before
+-- the (much slower, recompiling) matchstrpos() calls. vim.regex ignores
+-- 'ignorecase', so it is compiled with \c: it then accepts at least every
+-- line matchstrpos() would, whatever the case settings.
+local prefilter_pattern, prefilter
+local function may_match(pattern, line)
+  if pattern ~= prefilter_pattern then
+    local engine_prefix = pattern:match("^\\%%#=[012]") or ""
+    local ok, re = pcall(vim.regex, engine_prefix .. [[\c]] .. pattern:sub(#engine_prefix + 1))
+    prefilter_pattern, prefilter = pattern, ok and re or nil
+  end
+  return not prefilter or prefilter:match_str(line) ~= nil
+end
+
 local function scan_line(record, lnum, line, pattern)
   line = line:gsub("\r$", "")
+  if not may_match(pattern, line) then return {}, nil, line end
   local found, err = engine.find_matches(pattern, line, true)
   if not found then return nil, err end
   for _, match in ipairs(found) do occurrence(record, lnum, line, match) end
