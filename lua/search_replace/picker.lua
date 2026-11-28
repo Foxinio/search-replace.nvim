@@ -8,6 +8,29 @@ local args = require("search_replace.args")
 local M = {}
 local preview_ns = vim.api.nvim_create_namespace("search_replace_preview")
 
+-- Byte offset `count` characters before (negative) or after `byte` in `line`.
+local function shift(line, byte, count)
+  if byte >= #line and count >= 0 then return #line end
+  local char = vim.fn.charidx(line, byte)
+  if char < 0 then return #line end
+  local target = char + count
+  if target <= 0 then return 0 end
+  local result = vim.fn.byteidx(line, target)
+  return result < 0 and #line or result
+end
+
+-- The part of `line` around the match (`context` characters on each side),
+-- with ellipses where it was cut, and the match's byte range in that text.
+function M.excerpt(line, start_byte, end_byte, context)
+  local first = shift(line, start_byte, -context)
+  local last = shift(line, end_byte, context)
+  local prefix = first > 0 and "…" or ""
+  local suffix = last < #line and "…" or ""
+  local text = prefix .. line:sub(first + 1, last) .. suffix
+  local hl_start = #prefix + start_byte - first
+  return text, hl_start, hl_start + (end_byte - start_byte)
+end
+
 local function entry(match, cwd)
   if match.error then
     return { value = match, ordinal = match.id, display = "Error: " .. match.error }
@@ -20,8 +43,45 @@ local function entry(match, cwd)
     filename = match.filename,
     lnum = match.lnum,
     col = match.start_byte + 1,
-    display = ("%s:%d:%d    %s"):format(relative, match.lnum, match.start_byte + 1, match.original_text),
+    display = function()
+      local location = ("%s:%d:%d    "):format(relative, match.lnum, match.start_byte + 1)
+      local text, hl_start, hl_end = M.excerpt(match.original_text, match.start_byte, match.end_byte,
+        config.values.display.context)
+      local highlights = {}
+      if hl_end > hl_start then
+        highlights[1] = { { #location + hl_start, #location + hl_end }, "TelescopeMatching" }
+      end
+      return location .. text, highlights
+    end,
   }
+end
+
+local function plural(count, word)
+  if count == 1 then return ("%d %s"):format(count, word) end
+  local suffix = (word:match("[sxz]$") or word:match("[cs]h$")) and "es" or "s"
+  return ("%d %s%s"):format(count, word, suffix)
+end
+
+local function file_count(matches)
+  local files, count = {}, 0
+  for _, match in ipairs(matches) do
+    if match.filename and not files[match.filename] then files[match.filename], count = true, count + 1 end
+  end
+  return count
+end
+
+-- Ask before a replace-all that touches several files or many occurrences.
+function M.confirm(message)
+  return vim.fn.confirm(message, "&Yes\n&No", 2) == 1
+end
+
+local function summary(result, global)
+  local parts = { ("%s %s in %s"):format(global and "Rewrote" or "Replaced",
+    plural(result.applied, global and "line" or "occurrence"),
+    plural(vim.tbl_count(result.changes or {}), "file")) }
+  if result.stale > 0 then parts[#parts + 1] = ("skipped %d stale"):format(result.stale) end
+  if result.failed > 0 then parts[#parts + 1] = ("%d failed"):format(result.failed) end
+  return table.concat(parts, ", ")
 end
 
 local function current_lines(state, match, context)
@@ -46,17 +106,24 @@ local function previewer(state)
         return
       end
       if state.mode == "idle" then
-        local mappings = config.values.mappings.i
+        local i, n = config.values.mappings.i, config.values.mappings.n or {}
+        local function keys(action)
+          local insert, normal = i[action], n[action]
+          if normal and normal ~= insert then
+            return (insert or "-") .. " / " .. normal .. " (normal)"
+          end
+          return insert or normal or "-"
+        end
         vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, {
           "Enter /pattern/replacement/g",
           "Any non-alphanumeric single-byte delimiter works.",
           "",
           "Key bindings:",
-          mappings.replace_current .. "  Replace current occurrence",
-          mappings.toggle_selection .. "  Toggle selection",
-          mappings.replace_selected_or_all .. "  Replace selected occurrences, or all when none are selected",
-          mappings.change_root .. "  Change search root",
-          mappings.edit_search_args .. "  Edit rg flags",
+          keys("replace_current") .. "  Replace current occurrence",
+          keys("toggle_selection") .. "  Toggle selection",
+          keys("replace_selected_or_all") .. "  Replace selected occurrences, or all when none are selected",
+          (i.change_root or "-") .. "  Change search root",
+          (i.edit_search_args or "-") .. "  Edit rg flags",
         })
         return
       end
@@ -152,12 +219,35 @@ local function open(opts, search_config, editor)
   local function active()
     return picker and picker.prompt_bufnr and telescope_state.get_status(picker.prompt_bufnr).layout
   end
+  -- The results window title reports progress and totals.
+  local function set_status(text)
+    if not active() or state.status == text then return end
+    state.status = text
+    pcall(function() picker.layout.results.border:change_title(text) end)
+  end
+  local function update_status()
+    local total = #state.matches
+    if state.search_error then
+      set_status("Error")
+    elseif state.mode == "idle" or state.pattern == "" then
+      set_status("Results")
+    elseif state.searching then
+      set_status(("Searching… %s so far"):format(plural(total, "match")))
+    else
+      local text = ("%s in %s"):format(plural(total, "match"), plural(file_count(state.matches), "file"))
+      if total > search_config.max_results then
+        text = text .. (" (showing %d)"):format(search_config.max_results)
+      end
+      set_status(text)
+    end
+  end
   local function refresh_results()
     if active() and vim.api.nvim_buf_is_valid(picker.prompt_bufnr) then
       local displayed = state.search_error and { { error = state.search_error, id = state.search_error } } or state.matches
       displayed = vim.list_slice(displayed, 1, search_config.max_results)
       picker:refresh(finders.new_table({ results = displayed, entry_maker = function(m) return entry(m, cwd) end }), { reset_prompt = false })
     end
+    update_status()
   end
   local function refresh_preview()
     if active() then picker:refresh_previewer() end
@@ -184,18 +274,30 @@ local function open(opts, search_config, editor)
   local function schedule_search()
     timer:stop()
     state.search_generation = state.search_generation + 1
+    -- Results are out of date from now on: block replacing until the new search ends.
+    state.searching = true
+    update_status()
     timer:start(search_config.debounce, 0, vim.schedule_wrap(search))
   end
-  local function apply(matches)
+  local function apply(matches, all)
     if state.mode ~= "replace" or state.parse_error then return end
     if state.search_error then return end
     if state.searching then return vim.notify("search still in progress", vim.log.levels.INFO) end
     if not matches or #matches == 0 then return end
+    local replace_config = config.values.replace
+    if all and replace_config.confirm then
+      local files = file_count(matches)
+      if files > 1 or #matches >= replace_config.confirm_threshold then
+        local question = ("Replace %s in %s?"):format(plural(#matches, "occurrence"), plural(files, "file"))
+        if not M.confirm(question) then return end
+      end
+    end
     local result = transaction.run(matches, state.pattern, state.replacement, state.flags.global)
     if result.error then
       vim.notify(result.error, vim.log.levels.ERROR)
-    elseif result.stale > 0 then
-      vim.notify(("replaced %d; skipped %d stale matches"):format(result.applied, result.stale), vim.log.levels.WARN)
+    else
+      local level = (result.stale > 0 or result.failed > 0) and vim.log.levels.WARN or vim.log.levels.INFO
+      vim.notify(summary(result, state.flags.global), level)
     end
     if result.stale > 0 then
       search()
@@ -220,21 +322,36 @@ local function open(opts, search_config, editor)
         state.search_pattern = state.pattern
         if pattern_changed then schedule_search() else refresh_preview() end
       end)
-      local mappings = config.values.mappings.i
-      map("i", mappings.replace_current, function()
+      local function replace_current()
+        -- Without a replacement yet, the key jumps to the occurrence.
+        if state.mode == "search" and not state.parse_error then
+          local selected = action_state.get_selected_entry()
+          if selected and selected.filename then actions.select_default(prompt_bufnr) end
+          return
+        end
         if state.mode ~= "replace" or state.parse_error then return end
         local selected = action_state.get_selected_entry()
         if selected and not selected.value.error then apply({ selected.value }) end
-      end)
-      map("i", mappings.toggle_selection, actions.toggle_selection)
-      map("i", mappings.replace_selected_or_all, function()
+      end
+      local function replace_selected_or_all()
         if state.mode ~= "replace" or state.parse_error then return end
         local current = action_state.get_current_picker(prompt_bufnr)
         local selected = current:get_multi_selection()
         local targets = {}
         for _, item in ipairs(selected) do targets[#targets + 1] = item.value end
-        apply(transaction.targets(state.matches, targets))
-      end)
+        apply(transaction.targets(state.matches, targets), #targets == 0)
+      end
+      local handlers = {
+        replace_current = replace_current,
+        toggle_selection = actions.toggle_selection,
+        replace_selected_or_all = replace_selected_or_all,
+      }
+      for _, mode in ipairs({ "i", "n" }) do
+        local mappings = config.values.mappings[mode] or {}
+        for action, handler in pairs(handlers) do
+          if mappings[action] then map(mode, mappings[action], handler) end
+        end
+      end
       return not opts.attach_mappings or opts.attach_mappings(prompt_bufnr, map)
     end,
   })
@@ -262,30 +379,37 @@ function M.editable_telescope()
   local ok, shared = pcall(require, "editable-telescope.args")
   local ext_ok, ext = pcall(function() return require("telescope").extensions.editable end)
   if not ok or not ext_ok or type(ext) ~= "table" then
-    error("search-replace.nvim requires Foxinio/editable-telescope.nvim")
+    return nil, "search-replace.nvim requires Foxinio/editable-telescope.nvim"
   end
   if type(shared.format) ~= "function" or type(shared.normalize_root) ~= "function"
     or type(ext.editable_picker) ~= "function" then
-    error("search-replace.nvim requires a newer editable-telescope.nvim (editable_picker, args.normalize_root)")
+    return nil, "search-replace.nvim requires a newer editable-telescope.nvim (editable_picker, args.normalize_root)"
   end
   return shared
 end
 
+local function fail(message)
+  vim.notify(message, vim.log.levels.ERROR)
+  return false
+end
+
+-- Opens the picker; reports problems with vim.notify and returns false.
 function M.open(opts)
-  if vim.fn.has("nvim-0.10") == 0 then error("search-replace.nvim requires Neovim 0.10+") end
+  if vim.fn.has("nvim-0.10") == 0 then return fail("search-replace.nvim requires Neovim 0.10+") end
   local ok, telescope = pcall(require, "telescope")
-  if not ok then error("search-replace.nvim requires telescope.nvim") end
+  if not ok then return fail("search-replace.nvim requires telescope.nvim") end
   opts = opts or {}
   local search_config = vim.tbl_deep_extend("force", vim.deepcopy(config.values.search), opts.search or {})
   for _, key in ipairs({ "args", "globs", "command" }) do
     if opts.search and opts.search[key] ~= nil then search_config[key] = vim.deepcopy(opts.search[key]) end
   end
   if vim.fn.executable("rg") == 0 and not search_config.command then
-    error("search-replace.nvim requires rg for file discovery")
+    return fail("search-replace.nvim requires rg for file discovery")
   end
-  local shared = M.editable_telescope()
+  local shared, dependency_err = M.editable_telescope()
+  if not shared then return fail(dependency_err) end
   local cwd, cwd_err = shared.normalize_root(opts.cwd)
-  if not cwd then error(cwd_err) end
+  if not cwd then return fail(cwd_err) end
   local mappings = config.values.mappings.i
   telescope.extensions.editable.editable_picker({
     picker_opts = opts,
@@ -310,6 +434,7 @@ function M.open(opts)
     end,
     open = function(editor, picker_opts) open(picker_opts, search_config, editor) end,
   })
+  return true
 end
 
 return M

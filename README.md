@@ -42,13 +42,23 @@ require("search_replace").setup({
     -- command = { "my-file-lister" }, -- newline-delimited output
   },
   preview = { context = 3 },
+  display = { context = 40 }, -- characters shown around a match in the results
+  replace = {
+    confirm = true, -- ask before replacing all results across files...
+    confirm_threshold = 50, -- ...or at least this many occurrences
+  },
   mappings = {
     i = {
       replace_current = "<CR>",
       toggle_selection = "<Tab>",
-      replace_selected_or_all = "<C-R>",
+      replace_selected_or_all = "<C-y>",
       change_root = "<C-s>", -- insert and normal mode
       edit_search_args = "<C-a>", -- insert and normal mode
+    },
+    n = {
+      replace_current = "<CR>",
+      toggle_selection = "<Tab>",
+      replace_selected_or_all = "<C-y>",
     },
   },
 })
@@ -110,9 +120,25 @@ The closing delimiter is optional unless flags follow it. The only flag is `g`.
 
 Each match, including several matches on one line, is a separate picker entry.
 Without `g`, `<CR>` replaces only the current occurrence; with `g`, targeting any
-occurrence replaces every match on its line. `<Tab>` toggles selection. `<C-R>`
-replaces selected occurrences, or all current results when nothing is selected.
+occurrence replaces every match on its line. Before a replacement is typed
+(`/pattern`), `<CR>` opens the occurrence instead. `<Tab>` toggles selection.
+`<C-y>` replaces selected occurrences, or all current results when nothing is
+selected (including results beyond `max_results` that are not displayed).
+Replacing all results asks for confirmation when it touches more than one file
+or at least `replace.confirm_threshold` occurrences; set `replace.confirm =
+false` to skip it. After each replacement a message reports how many
+occurrences (lines, with `g`) and files changed, and any skipped or failed ones.
 Buffers remain modified and are never automatically written.
+
+The same keys work in normal mode (`mappings.n`); set a key to `false` to leave
+it unmapped. `<C-y>` accepts like in the completion menu, and `<C-r>` is left
+alone so `<C-r>"` and Telescope's `<C-r><C-w>` still insert text into the
+prompt.
+
+The results title shows progress and totals: `Searching… 120 matches so far`,
+then `342 matches in 17 files`, with `(showing 5000)` when the list is capped.
+Each result shows up to `display.context` characters around its match, with the
+match highlighted, so very long lines stay readable.
 
 ## Behavior
 
