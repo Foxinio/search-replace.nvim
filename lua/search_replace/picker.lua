@@ -82,7 +82,9 @@ local function summary(result, global)
     plural(vim.tbl_count(result.changes or {}), "file")) }
   if result.stale > 0 then parts[#parts + 1] = ("skipped %d stale"):format(result.stale) end
   if result.failed > 0 then parts[#parts + 1] = ("%d failed"):format(result.failed) end
-  return table.concat(parts, ", ")
+  local text = table.concat(parts, ", ")
+  if (result.written or 0) > 0 then text = text .. (" (%s written)"):format(plural(result.written, "file")) end
+  return text
 end
 
 local function current_lines(state, match, context)
@@ -123,6 +125,7 @@ local function previewer(state)
           keys("replace_current") .. "  Replace current occurrence",
           keys("toggle_selection") .. "  Toggle selection",
           keys("replace_selected_or_all") .. "  Replace selected occurrences, or all when none are selected",
+          keys("undo_last") .. "  Undo the last replacement run",
           (i.change_root or "-") .. "  Change search root",
           (i.edit_search_args or "-") .. "  Edit rg flags",
         })
@@ -321,7 +324,8 @@ local function open(opts, search_config, editor)
       end
     end
     if not state.restore_pending then state.selected = selection.snapshot(picker) end
-    local result = transaction.run(matches, state.pattern, state.replacement, state.flags.global)
+    local result = transaction.run(matches, state.pattern, state.replacement, state.flags.global,
+      { write = replace_config.write })
     if result.error then
       vim.notify(result.error, vim.log.levels.ERROR)
     else
@@ -381,7 +385,13 @@ local function open(opts, search_config, editor)
         for _, item in ipairs(selected) do targets[#targets + 1] = item.value end
         apply(transaction.targets(state.matches, targets), #targets == 0)
       end
+      local function undo_last()
+        if not require("search_replace").undo() then return end
+        state.clear_selection = true
+        if state.pattern ~= "" and not state.parse_error then search() end
+      end
       local handlers = {
+        undo_last = undo_last,
         replace_current = replace_current,
         toggle_selection = function()
           local current = action_state.get_current_picker(prompt_bufnr)

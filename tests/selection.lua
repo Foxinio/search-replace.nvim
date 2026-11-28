@@ -114,7 +114,8 @@ wait_for(function() return #selected() == 3 end, "selection after editing anothe
 assert(vim.deep_equal(selected(), { "a.txt:1:1", "a.txt:1:9", "b.txt:2:1" }), vim.inspect(selected()))
 
 -- A stale replacement triggers a full search; untouched selections survive it.
-local b = vim.fn.bufnr(root .. "/a.txt")
+local b = vim.fn.bufadd(root .. "/a.txt")
+vim.fn.bufload(b)
 vim.api.nvim_buf_set_lines(b, 1, 2, false, { "changed foo two" })
 replace_at("a.txt:2:1")
 wait_for(function() return not searching() and picker.manager:num_results() == 4 and #selected() == 3 end, "selection after a full search: " .. vim.inspect(selected()))

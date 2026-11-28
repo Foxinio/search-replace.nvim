@@ -111,7 +111,7 @@ notifications = {}
 key("n", "<C-Y>").callback()
 assert(#questions == 2)
 assert(buffer("a.txt")[1] == "bar one" and buffer("a.txt")[2] == "bar two" and buffer("b.txt")[1] == "bar three")
-assert(notifications[#notifications].message == "Replaced 3 occurrences in 2 files", vim.inspect(notifications))
+assert(notifications[#notifications].message == "Replaced 3 occurrences in 2 files (2 files written)", vim.inspect(notifications))
 assert(notifications[#notifications].level == vim.log.levels.INFO)
 actions.close(prompt_bufnr)
 
@@ -123,12 +123,12 @@ wait_replace(3)
 actions.toggle_selection(prompt_bufnr)
 key("i", "<C-Y>").callback()
 assert(#questions == 2, "selection asked for confirmation")
-assert(notifications[#notifications].message == "Replaced 1 occurrence in 1 file")
+assert(notifications[#notifications].message == "Replaced 1 occurrence in 1 file (1 file written)")
 picker:set_prompt("/two/2/g")
 wait_replace(1)
 key("i", "<C-Y>").callback()
 assert(#questions == 2, "single small replace asked for confirmation")
-assert(notifications[#notifications].message == "Rewrote 1 line in 1 file", notifications[#notifications].message)
+assert(notifications[#notifications].message == "Rewrote 1 line in 1 file (1 file written)", notifications[#notifications].message)
 actions.close(prompt_bufnr)
 
 -- In search mode <CR> jumps to the occurrence.
