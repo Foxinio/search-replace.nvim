@@ -4,9 +4,9 @@ DEPS := nvim-telescope/telescope.nvim nvim-lua/plenary.nvim Foxinio/editable-tel
 # EDITABLE_TELESCOPE_PATH overrides editable-telescope alone.
 export DEPS_DIR EDITABLE_TELESCOPE_PATH
 
-.PHONY: check test integration smoke usability selection undo deps
+.PHONY: check test integration smoke usability selection undo fixes deps
 
-check: test integration smoke usability selection undo
+check: test integration smoke usability selection undo fixes
 
 test:
 	$(NVIM) --headless -u tests/minimal_init.lua -l tests/domain.lua
@@ -26,6 +26,11 @@ selection:
 
 undo:
 	$(NVIM) --headless -u tests/minimal_init.lua -l tests/undo.lua
+
+# One file per focused fix.
+fixes:
+	@for t in tests/fix_*.lua; do [ -e "$$t" ] || continue; \
+		$(NVIM) --headless -u tests/minimal_init.lua -l "$$t" || exit 1; done
 
 deps:
 	@mkdir -p .deps
