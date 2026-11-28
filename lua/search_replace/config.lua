@@ -10,6 +10,12 @@ M.defaults = {
     -- more than one file or at least `confirm_threshold` occurrences.
     confirm = true,
     confirm_threshold = 50,
+    -- "unopened": files without a loaded buffer are edited on disk directly
+    -- (no buffer, LSP or swap prompts); open buffers are edited and left
+    -- modified. false: load every file into a buffer and leave it unsaved.
+    -- true: like "unopened", and also write open buffers that had no unsaved
+    -- changes before the replacement.
+    write = "unopened",
   },
   mappings = {
     i = {
@@ -20,11 +26,13 @@ M.defaults = {
       -- <C-y> "accepts" like in the completion menu. <C-r> stays free for
       -- inserting registers and Telescope's <C-r><C-w> family.
       replace_selected_or_all = "<C-y>",
+      undo_last = "<C-z>", -- revert the last replacement run
     },
     n = {
       replace_current = "<CR>",
       toggle_selection = "<Tab>",
       replace_selected_or_all = "<C-y>",
+      undo_last = "<C-z>",
     },
   },
 }
