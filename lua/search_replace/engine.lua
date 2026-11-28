@@ -32,12 +32,12 @@ function M.find_matches(pattern, line, validated)
   return out
 end
 
+-- Byte offsets of the characters up to `last` (UTF-8 continuation bytes skipped).
 local function byte_columns(line, last)
-  local columns, byte = {}, 0
-  while byte <= last do
-    columns[#columns + 1] = byte
-    if byte == #line then break end
-    byte = vim.fn.byteidx(line, vim.fn.charidx(line, byte) + 1)
+  local columns = {}
+  for byte = 0, math.min(last, #line) do
+    local value = line:byte(byte + 1)
+    if not value or value < 0x80 or value >= 0xC0 then columns[#columns + 1] = byte end
   end
   return columns
 end
@@ -65,13 +65,19 @@ end
 -- Native substitute is the single source of truth for preview and application.
 function M.compute(pattern, replacement, occurrence, line, global)
   if line ~= occurrence.original_text then return nil, "stale line" end
-  local anchored
-  for _, raw_start in ipairs(byte_columns(line, occurrence.start_byte)) do
+  local function try(raw_start)
     local candidate = at_column(pattern, raw_start + 1)
     local ok, match = pcall(vim.fn.matchstrpos, line, candidate)
-    if ok and match[2] == occurrence.start_byte and match[3] == occurrence.end_byte then
-      anchored = candidate
-      break
+    if ok and match[2] == occurrence.start_byte and match[3] == occurrence.end_byte then return candidate end
+  end
+  -- Without \zs the match starts where the regex does, so that column is the
+  -- only candidate. With \zs the leftmost regex start must win (captures
+  -- before \zs depend on it, as in :s), so every column is tried in order.
+  local anchored = not pattern:find([[\zs]], 1, true) and try(occurrence.start_byte)
+  if not anchored then
+    for _, raw_start in ipairs(byte_columns(line, occurrence.start_byte)) do
+      anchored = try(raw_start)
+      if anchored then break end
     end
   end
   if not anchored then return nil, "stale match" end
