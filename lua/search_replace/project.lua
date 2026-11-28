@@ -96,7 +96,7 @@ local function scan_record(record, lines, pattern)
     if not found then return nil, err end
     lines[lnum], buckets[lnum] = clean, found
   end
-  record.lines, record.matches_by_line = lines, buckets
+  record.lines, record.matches_by_line, record.flat = lines, buckets, nil
   return true
 end
 
@@ -111,30 +111,40 @@ local function scan_record_async(record, lines, pattern, alive, done)
       lines[lnum], buckets[lnum], lnum = clean, found, lnum + 1
     until lnum > #lines or uv.hrtime() - started >= scan_budget_ns
     if lnum <= #lines then return vim.schedule(step) end
-    record.lines, record.matches_by_line = lines, buckets
+    record.lines, record.matches_by_line, record.flat = lines, buckets, nil
     done(true)
   end
   vim.schedule(step)
 end
 
+-- A file's matches in order, cached until its matches change (record.flat
+-- is reset to nil), so publishing results costs O(matches), not O(lines).
+local function record_matches(record)
+  if not record.flat then
+    local flat = {}
+    for lnum = 1, #record.lines do vim.list_extend(flat, record.matches_by_line[lnum] or {}) end
+    record.flat = flat
+  end
+  return record.flat
+end
+
 local function flatten(state, limit)
   local matches = {}
   for _, record in ipairs(state.files) do
-    for lnum = 1, #record.lines do
-      vim.list_extend(matches, record.matches_by_line[lnum] or {})
-      if limit and #matches >= limit then
-        matches = vim.list_slice(matches, 1, limit)
-        state.matches = matches
-        return matches
-      end
+    local list = record_matches(record)
+    if limit and #matches + #list >= limit then
+      vim.list_extend(matches, list, 1, limit - #matches)
+      state.matches = matches
+      return matches
     end
+    vim.list_extend(matches, list)
   end
   state.matches = matches
   return matches
 end
 
 local function scan(state, pattern, generation, done, progress, progress_limit)
-  for _, record in ipairs(state.files) do record.matches_by_line = {} end
+  for _, record in ipairs(state.files) do record.matches_by_line, record.flat = {}, {} end
   local next_file, active, finished, last_progress = 1, 0, false, 0
   local function alive() return not finished and generation == state.search_generation end
   local function publish()
@@ -157,7 +167,7 @@ local function scan(state, pattern, generation, done, progress, progress_limit)
       source(record, function(lines, _, stat, from_disk)
         if finished or generation ~= state.search_generation then return end
         if not lines then
-          record.lines, record.matches_by_line = {}, {}
+          record.lines, record.matches_by_line, record.flat = {}, {}, {}
           active = active - 1
           publish()
           if next_file > #state.files and active == 0 then finish() else pump() end
@@ -272,7 +282,7 @@ function M.refresh(state, changes)
           if line then
             local found, err, clean = scan_line(record, lnum, line, pattern)
             if not found then return nil, err end
-            record.lines[lnum], record.matches_by_line[lnum] = clean, found
+            record.lines[lnum], record.matches_by_line[lnum], record.flat = clean, found, nil
           end
         end
         record.from_disk = false
