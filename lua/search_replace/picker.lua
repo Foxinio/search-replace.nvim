@@ -244,6 +244,9 @@ local function open(opts, search_config, editor)
       if total > search_config.max_results then
         text = text .. (" (showing %d)"):format(search_config.max_results)
       end
+      if state.discovery_warnings then
+        text = text .. (" — %s skipped"):format(plural(#state.discovery_warnings, "path"))
+      end
       set_status(text)
     end
   end
@@ -276,6 +279,13 @@ local function open(opts, search_config, editor)
     update_status()
     project.search(state, search_config, function(matches, err, generation)
       if generation ~= state.search_generation then return end
+      if state.discovery_warnings and not state.discovery_warned then
+        state.discovery_warned = true
+        local shown = vim.list_slice(state.discovery_warnings, 1, 5)
+        local more = #state.discovery_warnings - #shown
+        if more > 0 then shown[#shown + 1] = ("…and %d more"):format(more) end
+        vim.notify("File discovery skipped some paths:\n" .. table.concat(shown, "\n"), vim.log.levels.WARN)
+      end
       state.matches, state.search_error, state.searching = matches, err, false
       refresh_results()
     end, function(matches, generation)

@@ -151,6 +151,9 @@ match highlighted, so very long lines stay readable.
 - Matching uses `matchstrpos()` and replacement uses `substitute()` with the
   same Vim pattern. Effective `\zs`/`\ze` ranges, captures, magic/case modifiers,
   UTF-8 byte positions, and zero-width matches therefore retain Vim semantics.
+- When `rg` reports errors for some paths (a broken symlink with `-L`, an
+  unreadable directory) but still lists the others, those files are searched;
+  the skipped paths are shown once in a warning and counted in the results title.
 - `rg --files --null` only discovers files. Loaded buffers, including unsaved
   changes, override disk contents for discovered files. Excluded files and new
   files absent from discovery are not searched, even if open in a buffer.
