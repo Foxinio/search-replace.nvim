@@ -6,6 +6,19 @@ function M.validate(pattern)
   return tostring(err):gsub("^.-: ", "")
 end
 
+-- Apply 'smartcase' the way "/" does: with 'ignorecase' and 'smartcase' set,
+-- a pattern with an uppercase letter (outside backslash items such as \S)
+-- and no \c or \C matches case-sensitively. matchstrpos() and substitute()
+-- only look at 'ignorecase', so this adds the \C they would otherwise miss.
+function M.smartcase(pattern)
+  if not (vim.o.ignorecase and vim.o.smartcase) then return pattern end
+  local plain = pattern:gsub("\\.", "")
+  if pattern:find("\\[cC]") or not plain:find("%u") then return pattern end
+  -- An engine selection (\%#=N) must stay first.
+  local engine_prefix = pattern:match("^\\%%#=[012]") or ""
+  return engine_prefix .. [[\C]] .. pattern:sub(#engine_prefix + 1)
+end
+
 function M.find_matches(pattern, line, validated)
   if pattern == "" then return {} end
   local err = not validated and M.validate(pattern)
