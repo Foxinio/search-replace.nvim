@@ -1,7 +1,11 @@
 local M = {}
 
 M.defaults = {
-  search = { debounce = 100, max_results = 5000, hidden = false, ignored = false, globs = {}, args = {}, command = nil },
+  search = {
+    debounce = 100, max_results = 5000, hidden = false, ignored = false, globs = {}, args = {}, command = nil,
+    -- Files larger than this are not searched (rg --max-filesize); false for no limit.
+    max_filesize = "1M",
+  },
   preview = { context = 3 },
   -- Characters of the line shown on each side of a match in the results list.
   display = { context = 40 },

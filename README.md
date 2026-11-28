@@ -39,6 +39,7 @@ require("search_replace").setup({
     ignored = false,
     globs = {},
     args = {}, -- additional file-discovery arguments, e.g. { "-t", "lua" }
+    max_filesize = "1M", -- skip larger files (rg --max-filesize); false for no limit
     -- command = { "my-file-lister" }, -- newline-delimited output
   },
   preview = { context = 3 },

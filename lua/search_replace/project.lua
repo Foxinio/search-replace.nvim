@@ -69,6 +69,9 @@ local function command(config)
   if config.command then return vim.deepcopy(config.command), false end
   local globs = {}
   for _, glob in ipairs(config.globs or {}) do vim.list_extend(globs, { "--glob", glob }) end
+  -- Huge files (bundles, lockfiles, logs) would be read and kept in memory
+  -- on every search; edited flags come later, so --max-filesize there wins.
+  if config.max_filesize then vim.list_extend(globs, { "--max-filesize", config.max_filesize }) end
   local cmd = require("editable-telescope.args").build(
     { hidden = config.hidden, no_ignore = config.ignored, additional_args = globs },
     config.args or {}, { "rg", "--files", "--null" })
