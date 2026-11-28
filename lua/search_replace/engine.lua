@@ -1,11 +1,5 @@
 local M = {}
 
-function M.validate(pattern)
-  local ok, err = pcall(vim.regex, pattern)
-  if ok then return nil end
-  return tostring(err):gsub("^.-: ", "")
-end
-
 -- Whether the pattern can only match across lines: a literal newline, or a
 -- \n or \_x item (a backslash that is not itself escaped). \n inside a
 -- [...] collection, as in [^\n]*, is fine on a single line.
@@ -16,6 +10,12 @@ function M.multiline(pattern)
     if #backslashes % 2 == 1 then return true end
   end
   return false
+end
+
+function M.validate(pattern)
+  local ok, err = pcall(vim.regex, pattern)
+  if ok then return nil end
+  return tostring(err):gsub("^.-: ", "")
 end
 
 function M.find_matches(pattern, line, validated)
