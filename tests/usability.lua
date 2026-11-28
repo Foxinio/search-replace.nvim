@@ -139,6 +139,23 @@ wait_for(function() return picker.manager:num_results() == 1 and picker:get_sele
 key("i", "<CR>").callback()
 wait_for(function() return vim.api.nvim_buf_get_name(0) == root .. "/b.txt" end, "did not open the file")
 
+-- Paths rg could not read are reported once and noted in the status.
+vim.fn.mkdir(root .. "/links", "p")
+vim.uv.fs_symlink(root .. "/does-not-exist", root .. "/links/broken")
+notifications = {}
+assert(require("search_replace").open({ cwd = root, search = { args = { "-L" } } }) == true)
+prompt_bufnr = telescope_state.get_existing_prompt_bufnrs()[1]
+picker = telescope_state.get_status(prompt_bufnr).picker
+wait_for(function() return type(picker.manager) == "table" end, "picker")
+picker:set_prompt("/three")
+wait_for(function() return title():find("1 match in 1 file — 1 path skipped", 1, true) end, "skipped path status")
+local warnings = vim.tbl_filter(function(n) return n.level == vim.log.levels.WARN end, notifications)
+assert(#warnings == 1 and warnings[1].message:find("links/broken", 1, true), vim.inspect(notifications))
+picker:set_prompt("/foo")
+wait_for(function() return title():find("path skipped", 1, true) and not title():find("Searching", 1, true) end, "second search")
+assert(#vim.tbl_filter(function(n) return n.level == vim.log.levels.WARN end, notifications) == 1, "warned twice")
+actions.close(prompt_bufnr)
+
 -- Problems are reported, not raised.
 notifications = {}
 assert(require("search_replace").open({ cwd = root .. "/missing" }) == false)
