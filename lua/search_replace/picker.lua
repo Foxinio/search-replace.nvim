@@ -162,7 +162,7 @@ local function previewer(state)
         vim.schedule(function() pcall(vim.api.nvim_win_set_cursor, self.state.winid, { row + 1, 0 }) end)
         return
       end
-      local computed, err = engine.compute(state.search_pattern, state.replacement, match, line, state.flags.global)
+      local computed, err = engine.compute(state.pattern, state.replacement, match, line, state.flags.global)
       local out = {}
       for index, text in ipairs(lines) do
         local lnum = first + index - 1
@@ -324,7 +324,7 @@ local function open(opts, search_config, editor)
       end
     end
     if not state.restore_pending then state.selected = selection.snapshot(picker) end
-    local result = transaction.run(matches, state.search_pattern, state.replacement, state.flags.global,
+    local result = transaction.run(matches, state.pattern, state.replacement, state.flags.global,
       { write = replace_config.write })
     if result.error then
       vim.notify(result.error, vim.log.levels.ERROR)
@@ -363,7 +363,7 @@ local function open(opts, search_config, editor)
         selection.restore(current, state.selected)
       end)
       prompt.attach(prompt_bufnr, state, function(pattern_changed)
-        state.search_pattern = engine.smartcase(state.pattern)
+        state.search_pattern = state.pattern
         if pattern_changed then schedule_search() else refresh_preview() end
       end)
       local function replace_current()
