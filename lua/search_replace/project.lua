@@ -189,7 +189,16 @@ local function discover(state, config)
       state.discovery_pending, state.search_job = false, nil
       local waiter = state.discovery_waiter
       state.discovery_waiter = nil
-      if result.code ~= 0 and not (nul and result.code == 1 and result.stdout == "" and result.stderr == "") then
+      -- rg exits with 2 after any error (a broken symlink, an unreadable
+      -- directory) but still lists every other file: keep those and warn.
+      local partial = nul and result.code == 2 and (result.stdout or "") ~= ""
+      state.discovery_warnings = nil
+      if partial then
+        state.discovery_warnings = vim.tbl_filter(function(line) return line ~= "" end,
+          vim.split(vim.trim(result.stderr or ""), "\n", { plain = true }))
+        if #state.discovery_warnings == 0 then state.discovery_warnings = { "rg reported an error" } end
+      end
+      if result.code ~= 0 and not partial and not (nul and result.code == 1 and result.stdout == "" and result.stderr == "") then
         if waiter and waiter.generation == state.search_generation then
           waiter.done({}, result.stderr ~= "" and result.stderr or "file discovery failed", waiter.generation)
         end
