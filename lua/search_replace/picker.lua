@@ -4,6 +4,7 @@ local project = require("search_replace.project")
 local prompt = require("search_replace.prompt")
 local transaction = require("search_replace.transaction")
 local args = require("search_replace.args")
+local selection = require("search_replace.selection")
 
 local M = {}
 local preview_ns = vim.api.nvim_create_namespace("search_replace_preview")
@@ -206,6 +207,11 @@ local function open(opts, search_config, editor)
     files_by_name = {},
     cwd = cwd,
     search_error = arg_error,
+    -- Selected match ids. Telescope forgets selections whenever the result
+    -- list is replaced; they are restored once the new list has loaded.
+    selected = {},
+    restore_pending = false,
+    clear_selection = false,
   }
   local pickers = require("telescope.pickers")
   local finders = require("telescope.finders")
@@ -243,6 +249,12 @@ local function open(opts, search_config, editor)
   end
   local function refresh_results()
     if active() and vim.api.nvim_buf_is_valid(picker.prompt_bufnr) then
+      if state.clear_selection then
+        state.selected, state.clear_selection = {}, false
+      elseif not state.restore_pending then
+        state.selected = selection.snapshot(picker)
+      end
+      state.restore_pending = true
       local displayed = state.search_error and { { error = state.search_error, id = state.search_error } } or state.matches
       displayed = vim.list_slice(displayed, 1, search_config.max_results)
       picker:refresh(finders.new_table({ results = displayed, entry_maker = function(m) return entry(m, cwd) end }), { reset_prompt = false })
@@ -261,14 +273,18 @@ local function open(opts, search_config, editor)
       return
     end
     state.searching = true
+    update_status()
     project.search(state, search_config, function(matches, err, generation)
       if generation ~= state.search_generation then return end
       state.matches, state.search_error, state.searching = matches, err, false
       refresh_results()
     end, function(matches, generation)
       if generation ~= state.search_generation then return end
+      -- Only redraw when the visible list would change.
+      local shown = math.min(#state.matches, search_config.max_results)
+      local changed = math.min(#matches, search_config.max_results) ~= shown or shown == 0
       state.matches, state.search_error = matches, nil
-      refresh_results()
+      if changed then refresh_results() else update_status() end
     end)
   end
   local function schedule_search()
@@ -276,6 +292,8 @@ local function open(opts, search_config, editor)
     state.search_generation = state.search_generation + 1
     -- Results are out of date from now on: block replacing until the new search ends.
     state.searching = true
+    -- A new pattern means new occurrences: old selections no longer apply.
+    state.clear_selection = true
     update_status()
     timer:start(search_config.debounce, 0, vim.schedule_wrap(search))
   end
@@ -292,6 +310,7 @@ local function open(opts, search_config, editor)
         if not M.confirm(question) then return end
       end
     end
+    if not state.restore_pending then state.selected = selection.snapshot(picker) end
     local result = transaction.run(matches, state.pattern, state.replacement, state.flags.global)
     if result.error then
       vim.notify(result.error, vim.log.levels.ERROR)
@@ -300,10 +319,16 @@ local function open(opts, search_config, editor)
       vim.notify(summary(result, state.flags.global), level)
     end
     if result.stale > 0 then
+      -- Positions are unknown until the new search: keep what was not replaced.
+      for _, match in ipairs(matches) do state.selected[match.id] = nil end
+      state.restore_pending = true
       search()
     elseif result.applied > 0 then
+      local old = state.matches
       local refreshed, refresh_err = project.refresh(state, result.changes)
       state.matches, state.search_error = refreshed or {}, refresh_err
+      state.selected = selection.remap(state.selected, old, state.matches, matches, state.flags.global, result.changes)
+      state.restore_pending = true
       refresh_results()
     end
   end
@@ -318,6 +343,11 @@ local function open(opts, search_config, editor)
     sorter = sorters.empty(),
     previewer = previewer(state),
     attach_mappings = function(prompt_bufnr, map)
+      action_state.get_current_picker(prompt_bufnr):register_completion_callback(function(current)
+        if not state.restore_pending then return end
+        state.restore_pending = false
+        selection.restore(current, state.selected)
+      end)
       prompt.attach(prompt_bufnr, state, function(pattern_changed)
         state.search_pattern = state.pattern
         if pattern_changed then schedule_search() else refresh_preview() end
@@ -343,7 +373,14 @@ local function open(opts, search_config, editor)
       end
       local handlers = {
         replace_current = replace_current,
-        toggle_selection = actions.toggle_selection,
+        toggle_selection = function()
+          local current = action_state.get_current_picker(prompt_bufnr)
+          local selected_entry = current:get_selection()
+          actions.toggle_selection(prompt_bufnr)
+          if selected_entry and selected_entry.value and selected_entry.value.id then
+            state.selected[selected_entry.value.id] = current:is_multi_selected(selected_entry) or nil
+          end
+        end,
         replace_selected_or_all = replace_selected_or_all,
       }
       for _, mode in ipairs({ "i", "n" }) do

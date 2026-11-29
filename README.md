@@ -130,6 +130,12 @@ false` to skip it. After each replacement a message reports how many
 occurrences (lines, with `g`) and files changed, and any skipped or failed ones.
 Buffers remain modified and are never automatically written.
 
+Selections survive result refreshes: replacing other occurrences (even on the
+same line), partial results arriving during a search, and the full search that
+follows a stale match all keep them. Changing the pattern clears them, as do
+edits that change how many matches a selected line has or split its file's
+lines.
+
 The same keys work in normal mode (`mappings.n`); set a key to `false` to leave
 it unmapped. `<C-y>` accepts like in the completion menu, and `<C-r>` is left
 alone so `<C-r>"` and Telescope's `<C-r><C-w>` still insert text into the
