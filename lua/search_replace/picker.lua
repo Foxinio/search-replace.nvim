@@ -467,6 +467,11 @@ function M.open(opts)
   local cwd, cwd_err = shared.normalize_root(opts.cwd)
   if not cwd then return fail(cwd_err) end
   local mappings = config.values.mappings.i
+  -- The typed flags; editable-telescope clears the text when a preset sets
+  -- the flags, so fall back to formatting the parsed ones.
+  local function args_text(editor)
+    return editor.cmd_args_text or shared.format(editor.cmd_args or {})
+  end
   telescope.extensions.editable.editable_picker({
     picker_opts = opts,
     initial_state = {
@@ -484,9 +489,9 @@ function M.open(opts)
       end
       return args.parse(input)
     end,
-    format_cmd_args = function(_, editor) return editor.cmd_args_text end,
+    format_cmd_args = function(_, editor) return args_text(editor) end,
     prompt_title = function(editor)
-      return "Search and replace — " .. vim.fs.normalize(editor.cwd) .. " [" .. editor.cmd_args_text .. "]"
+      return "Search and replace — " .. vim.fs.normalize(editor.cwd) .. " [" .. args_text(editor) .. "]"
     end,
     open = function(editor, picker_opts) open(picker_opts, search_config, editor) end,
   })
