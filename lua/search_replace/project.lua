@@ -254,14 +254,21 @@ function M.refresh(state, changes)
   for filename, change in pairs(changes or {}) do
     local record = state.files_by_name and state.files_by_name[filename]
     if record then
+      -- Edits made on disk hand over the file's new lines; buffer edits are read back.
+      local function get_lines(first, last)
+        if change.new_lines then
+          return vim.list_slice(change.new_lines, first + 1, last == -1 and #change.new_lines or last)
+        end
+        return vim.api.nvim_buf_get_lines(change.bufnr, first, last, true)
+      end
       if change.line_structure_changed then
-        record.lines = vim.api.nvim_buf_get_lines(change.bufnr, 0, -1, true)
+        record.lines = get_lines(0, -1)
         record.from_disk = false
         local ok, err = scan_record(record, record.lines, pattern)
         if not ok then return nil, err end
       else
         for lnum in pairs(change.lines) do
-          local line = vim.api.nvim_buf_get_lines(change.bufnr, lnum - 1, lnum, true)[1]
+          local line = get_lines(lnum - 1, lnum)[1]
           if line then
             local found, err, clean = scan_line(record, lnum, line, pattern)
             if not found then return nil, err end

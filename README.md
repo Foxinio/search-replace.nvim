@@ -46,12 +46,14 @@ require("search_replace").setup({
   replace = {
     confirm = true, -- ask before replacing all results across files...
     confirm_threshold = 50, -- ...or at least this many occurrences
+    write = "unopened", -- or false / true, see below
   },
   mappings = {
     i = {
       replace_current = "<CR>",
       toggle_selection = "<Tab>",
       replace_selected_or_all = "<C-y>",
+      undo_last = "<C-z>",
       change_root = "<C-s>", -- insert and normal mode
       edit_search_args = "<C-a>", -- insert and normal mode
     },
@@ -59,6 +61,7 @@ require("search_replace").setup({
       replace_current = "<CR>",
       toggle_selection = "<Tab>",
       replace_selected_or_all = "<C-y>",
+      undo_last = "<C-z>",
     },
   },
 })
@@ -127,8 +130,26 @@ selected (including results beyond `max_results` that are not displayed).
 Replacing all results asks for confirmation when it touches more than one file
 or at least `replace.confirm_threshold` occurrences; set `replace.confirm =
 false` to skip it. After each replacement a message reports how many
-occurrences (lines, with `g`) and files changed, and any skipped or failed ones.
-Buffers remain modified and are never automatically written.
+occurrences (lines, with `g`) and files changed, how many files were written,
+and any skipped or failed ones.
+
+Where edits go depends on `replace.write`:
+
+- `"unopened"` (default): files without a loaded buffer are edited directly on
+  disk. No buffer is created, so no LSP, treesitter or swap-file prompt gets
+  involved, and line endings (including CRLF), a missing final newline and file
+  permissions are preserved. Open buffers are edited in place and left modified.
+- `false`: every file is loaded into a buffer and left unsaved (the previous
+  behaviour).
+- `true`: like `"unopened"`, and open buffers that had no unsaved changes
+  before the replacement are written too. Buffers with unsaved changes are
+  never written.
+
+`<C-z>` in the picker, `:SearchReplaceUndo`, or `require("search_replace").undo()`
+reverts the last replacement run in every file it changed: disk files get their
+exact original bytes back, buffers undo the run's single undo step (and are
+written again if the run wrote them). A file or buffer changed again since is
+left alone and reported. The last 20 runs can be undone one after another.
 
 Selections survive result refreshes: replacing other occurrences (even on the
 same line), partial results arriving during a search, and the full search that
