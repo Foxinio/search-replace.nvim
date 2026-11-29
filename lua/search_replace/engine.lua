@@ -6,6 +6,19 @@ function M.validate(pattern)
   return tostring(err):gsub("^.-: ", "")
 end
 
+-- Require the match to start where `item` (such as \%5c) allows. The whole
+-- pattern is grouped so the item applies to every \| branch; a trailing \m
+-- makes the closing \) work after \v or \V. An engine selection (\%#=N)
+-- must stay first.
+local function constrain(pattern, item)
+  local prefix = pattern:match("^\\%%#=[012]") or ""
+  return prefix .. item .. [[\%(]] .. pattern:sub(#prefix + 1) .. [[\m\)]]
+end
+
+local function at_column(pattern, column)
+  return constrain(pattern, ([[\%%%dc]]):format(column))
+end
+
 function M.find_matches(pattern, line, validated)
   if pattern == "" then return {} end
   pattern = M.smartcase(pattern)
@@ -13,10 +26,15 @@ function M.find_matches(pattern, line, validated)
   if err then return nil, err end
   local out, start = {}, 0
   while true do
-    local ok, match = pcall(vim.fn.matchstrpos, line, pattern, start)
+    -- matchstrpos()'s {start} makes the string begin there, so ^ and \< would
+    -- match mid-line and look-behinds lose context. Search the whole line
+    -- for a match starting at byte `start` or later instead.
+    local candidate = start > 0 and constrain(pattern, ([[\%%>%dc]]):format(start)) or pattern
+    local ok, match = pcall(vim.fn.matchstrpos, line, candidate)
     if not ok then return nil, tostring(match) end
     local start_byte, end_byte = match[2], match[3]
-    if start_byte < 0 then break end
+    -- A match before `start` would mean no progress: stop rather than loop.
+    if start_byte < 0 or start_byte < start then break end
     out[#out + 1] = {
       start_byte = start_byte,
       end_byte = end_byte,
@@ -41,26 +59,6 @@ local function byte_columns(line, last)
     byte = vim.fn.byteidx(line, vim.fn.charidx(line, byte) + 1)
   end
   return columns
-end
-
-local function at_column(pattern, column)
-  local offset, mode = 1, "m"
-  if pattern:sub(offset, offset + 4):match([[^\%%#=[012]$]]) then offset = offset + 5 end
-  local engine_end = offset
-  while true do
-    local modifier = pattern:sub(offset, offset + 1)
-    if modifier == [[\c]] or modifier == [[\C]] then
-      offset = offset + 2
-    elseif modifier == [[\v]] or modifier == [[\m]] or modifier == [[\M]] or modifier == [[\V]] then
-      mode, offset = modifier:sub(2), offset + 2
-    else
-      break
-    end
-  end
-  if mode == "v" or mode == "V" then offset = engine_end end
-  -- In default/magic modes a leading ^ must remain at the start of the pattern.
-  if mode ~= "V" and pattern:sub(offset, offset) == "^" then offset = offset + 1 end
-  return pattern:sub(1, offset - 1) .. ([[\%%%dc]]):format(column) .. pattern:sub(offset)
 end
 
 -- Native substitute is the single source of truth for preview and application.
