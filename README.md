@@ -185,8 +185,8 @@ match highlighted, so very long lines stay readable.
   buffer are joined into one undo block where Neovim permits it.
 - Invalid patterns appear in the picker. Stale occurrences are skipped and the
   search refreshes. Search generations cancel and discard obsolete work.
-- Binary disk files are ignored. Multiline patterns (literal newlines or `\_`
-  atoms) are rejected in this release. Replacement `\r` may create lines.
+- Binary disk files are ignored. Multiline patterns (literal newlines, `\n` or
+  `\_` atoms) are rejected in this release; `[^\n]` is allowed. Replacement `\r` may create lines.
 
 Run domain tests with `make test`, discovery tests with `make integration`,
 Telescope UI checks with `make smoke`, or all of them with `make check`.
