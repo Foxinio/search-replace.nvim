@@ -103,7 +103,10 @@ end
 
 local function target_line(target, lnum)
   if target.kind == "buffer" then
-    return vim.api.nvim_buf_get_lines(target.bufnr, lnum - 1, lnum, false)[1]
+    -- Search strips a trailing CR (mixed line endings in a unix buffer); do
+    -- the same so the line compares equal. Edits end before the CR, which stays.
+    local line = vim.api.nvim_buf_get_lines(target.bufnr, lnum - 1, lnum, false)[1]
+    return line and (line:gsub("\r$", ""))
   end
   return target.lines[lnum]
 end
