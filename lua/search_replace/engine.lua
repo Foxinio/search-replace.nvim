@@ -8,6 +8,7 @@ end
 
 function M.find_matches(pattern, line, validated)
   if pattern == "" then return {} end
+  pattern = M.smartcase(pattern)
   local err = not validated and M.validate(pattern)
   if err then return nil, err end
   local out, start = {}, 0
@@ -64,6 +65,7 @@ end
 
 -- Native substitute is the single source of truth for preview and application.
 function M.compute(pattern, replacement, occurrence, line, global)
+  pattern = M.smartcase(pattern)
   if line ~= occurrence.original_text then return nil, "stale line" end
   local anchored
   for _, raw_start in ipairs(byte_columns(line, occurrence.start_byte)) do
@@ -89,6 +91,20 @@ function M.compute(pattern, replacement, occurrence, line, global)
     old_line = line,
     new_line = new_line,
   }
+end
+
+-- Apply 'smartcase' the way "/" does: with 'ignorecase' and 'smartcase' set,
+-- a pattern with an uppercase letter (outside backslash items such as \S)
+-- and no \c or \C matches case-sensitively. matchstrpos() and substitute()
+-- only look at 'ignorecase', so this adds the \C they would otherwise miss.
+-- Idempotent; find_matches() and compute() apply it themselves.
+function M.smartcase(pattern)
+  if not (vim.o.ignorecase and vim.o.smartcase) then return pattern end
+  local plain = pattern:gsub("\\.", "")
+  if pattern:find("\\[cC]") or not plain:find("%u") then return pattern end
+  -- An engine selection (\%#=N) must stay first.
+  local engine_prefix = pattern:match("^\\%%#=[012]") or ""
+  return engine_prefix .. [[\C]] .. pattern:sub(#engine_prefix + 1)
 end
 
 return M
