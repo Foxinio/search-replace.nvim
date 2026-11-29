@@ -76,9 +76,8 @@ function M.confirm(message)
   return vim.fn.confirm(message, "&Yes\n&No", 2) == 1
 end
 
-local function summary(result, global)
-  local parts = { ("%s %s in %s"):format(global and "Rewrote" or "Replaced",
-    plural(result.applied, global and "line" or "occurrence"),
+local function summary(result)
+  local parts = { ("Replaced %s in %s"):format(plural(result.applied, "occurrence"),
     plural(vim.tbl_count(result.changes or {}), "file")) }
   if result.stale > 0 then parts[#parts + 1] = ("skipped %d stale"):format(result.stale) end
   if result.failed > 0 then parts[#parts + 1] = ("%d failed"):format(result.failed) end
@@ -330,7 +329,7 @@ local function open(opts, search_config, editor)
       vim.notify(result.error, vim.log.levels.ERROR)
     else
       local level = (result.stale > 0 or result.failed > 0) and vim.log.levels.WARN or vim.log.levels.INFO
-      vim.notify(summary(result, state.flags.global), level)
+      vim.notify(summary(result), level)
     end
     if result.stale > 0 then
       -- Positions are unknown until the new search: keep what was not replaced.

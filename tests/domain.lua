@@ -96,7 +96,7 @@ assert(vim.bo[bufnr].modified)
 vim.api.nvim_buf_call(bufnr, function() vim.cmd("undo") end)
 assert(vim.api.nvim_buf_get_lines(bufnr, 0, 1, true)[1] == "foo foo foo")
 result = transaction.run({ three[1], three[2] }, "foo", "", true)
-assert(result.applied == 1 and vim.api.nvim_buf_get_lines(bufnr, 0, 1, true)[1] == "  ")
+assert(result.applied == 3 and vim.api.nvim_buf_get_lines(bufnr, 0, 1, true)[1] == "  ")
 vim.api.nvim_buf_call(bufnr, function() vim.cmd("undo") end)
 assert(vim.api.nvim_buf_get_lines(bufnr, 0, 1, true)[1] == "foo foo foo")
 vim.o.gdefault = true

@@ -130,7 +130,7 @@ selected (including results beyond `max_results` that are not displayed).
 Replacing all results asks for confirmation when it touches more than one file
 or at least `replace.confirm_threshold` occurrences; set `replace.confirm =
 false` to skip it. After each replacement a message reports how many
-occurrences (lines, with `g`) and files changed, how many files were written,
+occurrences and files changed, how many files were written,
 and any skipped or failed ones.
 
 Where edits go depends on `replace.write`:

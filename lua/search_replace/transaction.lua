@@ -121,13 +121,24 @@ function M.plan(matches, pattern, replacement, global, opts)
         failures[#failures + 1] = { match = match, error = target.error }
       else
         local line = target_line(target, match.lnum)
-        local computed, err = line and engine.compute(pattern, replacement, match, line, global)
-        if not computed then
-          failures[#failures + 1] = { match = match, error = err or "missing line" }
-        else
-          computed.target, computed.bufnr = target, target.bufnr
-          computed.filename, computed.lnum = match.filename, match.lnum
-          operations[#operations + 1] = computed
+        -- With g, every occurrence on the line becomes its own edit, so text
+        -- between matches (literal CRs, marks, extmarks) is left untouched.
+        local occurrences, expanded = { match }, global and line == match.original_text
+        if expanded then
+          occurrences = engine.find_matches(pattern, line, true) or {}
+          for _, occurrence in ipairs(occurrences) do occurrence.original_text = line end
+        end
+        for _, occurrence in ipairs(occurrences) do
+          local computed, err = line and engine.compute(pattern, replacement, occurrence, line, false)
+          -- On an unchanged line (expanded), an occurrence that cannot be
+          -- anchored is not a real match as :s would see it: skip it silently.
+          if computed then
+            computed.target, computed.bufnr = target, target.bufnr
+            computed.filename, computed.lnum = match.filename, match.lnum
+            operations[#operations + 1] = computed
+          elseif not expanded then
+            failures[#failures + 1] = { match = match, error = err or "missing line" }
+          end
         end
       end
     end
@@ -149,8 +160,10 @@ end
 local function apply_disk(op)
   local target = op.target
   local line = target.lines[op.lnum]
-  local new_line = line:sub(1, op.start_byte) .. op.new_text:gsub("\n", "\0") .. line:sub(op.end_byte + 1)
-  local pieces = vim.split(new_line, "\r", { plain = true })
+  -- Only line breaks from the replacement split the line, not literal CRs in it.
+  local pieces = vim.split((op.new_text:gsub("\n", "\0")), "\r", { plain = true })
+  pieces[1] = line:sub(1, op.start_byte) .. pieces[1]
+  pieces[#pieces] = pieces[#pieces] .. line:sub(op.end_byte + 1)
   target.lines[op.lnum] = pieces[1]
   local crlf = target.crlf[op.lnum]
   for index = 2, #pieces do
@@ -206,7 +219,7 @@ function M.apply(operations, opts)
       applied_per_target[op.target] = (applied_per_target[op.target] or 0) + 1
       local change = changes[op.filename] or { bufnr = op.bufnr, lines = {}, line_structure_changed = false }
       change.lines[op.lnum] = true
-      change.line_structure_changed = change.line_structure_changed or op.new_line:find("\r", 1, true) ~= nil
+      change.line_structure_changed = change.line_structure_changed or op.new_text:find("\r", 1, true) ~= nil
       changes[op.filename] = change
     else
       failed = failed + 1

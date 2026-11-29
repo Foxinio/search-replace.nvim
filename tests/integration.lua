@@ -87,8 +87,10 @@ searches("bar", function(bar)
         assert(#refreshed == 7 and state.files_by_name[root .. "/b.txt"].matches_by_line[2] == untouched)
 
         target = state.files_by_name[root .. "/b.txt"].matches_by_line[1][1]
+        local on_line = #state.files_by_name[root .. "/b.txt"].matches_by_line[1]
         result = transaction.run({ target }, "foo", "x", true)
-        assert(result.applied == 1)
+        -- With g every occurrence on the line is its own edit.
+        assert(on_line > 1 and result.applied == on_line, result.applied)
         refreshed, refresh_err = project.refresh(state, result.changes)
         assert(not refresh_err, refresh_err)
         assert(#refreshed == 3)

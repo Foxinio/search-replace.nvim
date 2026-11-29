@@ -128,7 +128,7 @@ picker:set_prompt("/two/2/g")
 wait_replace(1)
 key("i", "<C-Y>").callback()
 assert(#questions == 2, "single small replace asked for confirmation")
-assert(notifications[#notifications].message == "Rewrote 1 line in 1 file (1 file written)", notifications[#notifications].message)
+assert(notifications[#notifications].message == "Replaced 1 occurrence in 1 file (1 file written)", notifications[#notifications].message)
 actions.close(prompt_bufnr)
 
 -- In search mode <CR> jumps to the occurrence.
