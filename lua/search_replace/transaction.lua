@@ -132,7 +132,10 @@ function M.plan(matches, pattern, replacement, global, opts)
           for _, occurrence in ipairs(occurrences) do occurrence.original_text = line end
         end
         for _, occurrence in ipairs(occurrences) do
-          local computed, err = line and engine.compute(pattern, replacement, occurrence, line, false)
+          -- Not `line and engine.compute(...)`: that keeps only the first result
+          -- and loses the error message.
+          local computed, err
+          if line then computed, err = engine.compute(pattern, replacement, occurrence, line, false) end
           -- On an unchanged line (expanded), an occurrence that cannot be
           -- anchored is not a real match as :s would see it: skip it silently.
           if computed then
