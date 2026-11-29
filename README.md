@@ -39,6 +39,7 @@ require("search_replace").setup({
     ignored = false,
     globs = {},
     args = {}, -- additional file-discovery arguments, e.g. { "-t", "lua" }
+    max_filesize = "1M", -- skip larger files (rg --max-filesize); false for no limit
     -- command = { "my-file-lister" }, -- newline-delimited output
   },
   preview = { context = 3 },
@@ -130,7 +131,7 @@ selected (including results beyond `max_results` that are not displayed).
 Replacing all results asks for confirmation when it touches more than one file
 or at least `replace.confirm_threshold` occurrences; set `replace.confirm =
 false` to skip it. After each replacement a message reports how many
-occurrences (lines, with `g`) and files changed, how many files were written,
+occurrences and files changed, how many files were written,
 and any skipped or failed ones.
 
 Where edits go depends on `replace.write`:
@@ -185,8 +186,8 @@ match highlighted, so very long lines stay readable.
   buffer are joined into one undo block where Neovim permits it.
 - Invalid patterns appear in the picker. Stale occurrences are skipped and the
   search refreshes. Search generations cancel and discard obsolete work.
-- Binary disk files are ignored. Multiline patterns (literal newlines or `\_`
-  atoms) are rejected in this release. Replacement `\r` may create lines.
+- Binary disk files are ignored. Multiline patterns (literal newlines, `\n` or
+  `\_` atoms) are rejected in this release; `[^\n]` is allowed. Replacement `\r` may create lines.
 
 Run domain tests with `make test`, discovery tests with `make integration`,
 Telescope UI checks with `make smoke`, or all of them with `make check`.

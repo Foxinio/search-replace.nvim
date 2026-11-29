@@ -69,6 +69,9 @@ local function command(config)
   if config.command then return vim.deepcopy(config.command), false end
   local globs = {}
   for _, glob in ipairs(config.globs or {}) do vim.list_extend(globs, { "--glob", glob }) end
+  -- Huge files (bundles, lockfiles, logs) would be read and kept in memory
+  -- on every search; edited flags come later, so --max-filesize there wins.
+  if config.max_filesize then vim.list_extend(globs, { "--max-filesize", config.max_filesize }) end
   local cmd = require("editable-telescope.args").build(
     { hidden = config.hidden, no_ignore = config.ignored, additional_args = globs },
     config.args or {}, { "rg", "--files", "--null" })
@@ -81,8 +84,23 @@ local function occurrence(record, lnum, line, match)
   return match
 end
 
+-- A regex compiled once per pattern, to skip lines that cannot match before
+-- the (much slower, recompiling) matchstrpos() calls. vim.regex ignores
+-- 'ignorecase', so it is compiled with \c: it then accepts at least every
+-- line matchstrpos() would, whatever the case settings.
+local prefilter_pattern, prefilter
+local function may_match(pattern, line)
+  if pattern ~= prefilter_pattern then
+    local engine_prefix = pattern:match("^\\%%#=[012]") or ""
+    local ok, re = pcall(vim.regex, engine_prefix .. [[\c]] .. pattern:sub(#engine_prefix + 1))
+    prefilter_pattern, prefilter = pattern, ok and re or nil
+  end
+  return not prefilter or prefilter:match_str(line) ~= nil
+end
+
 local function scan_line(record, lnum, line, pattern)
   line = line:gsub("\r$", "")
+  if not may_match(pattern, line) then return {}, nil, line end
   local found, err = engine.find_matches(pattern, line, true)
   if not found then return nil, err end
   for _, match in ipairs(found) do occurrence(record, lnum, line, match) end
@@ -96,7 +114,7 @@ local function scan_record(record, lines, pattern)
     if not found then return nil, err end
     lines[lnum], buckets[lnum] = clean, found
   end
-  record.lines, record.matches_by_line = lines, buckets
+  record.lines, record.matches_by_line, record.flat = lines, buckets, nil
   return true
 end
 
@@ -111,30 +129,40 @@ local function scan_record_async(record, lines, pattern, alive, done)
       lines[lnum], buckets[lnum], lnum = clean, found, lnum + 1
     until lnum > #lines or uv.hrtime() - started >= scan_budget_ns
     if lnum <= #lines then return vim.schedule(step) end
-    record.lines, record.matches_by_line = lines, buckets
+    record.lines, record.matches_by_line, record.flat = lines, buckets, nil
     done(true)
   end
   vim.schedule(step)
 end
 
+-- A file's matches in order, cached until its matches change (record.flat
+-- is reset to nil), so publishing results costs O(matches), not O(lines).
+local function record_matches(record)
+  if not record.flat then
+    local flat = {}
+    for lnum = 1, #record.lines do vim.list_extend(flat, record.matches_by_line[lnum] or {}) end
+    record.flat = flat
+  end
+  return record.flat
+end
+
 local function flatten(state, limit)
   local matches = {}
   for _, record in ipairs(state.files) do
-    for lnum = 1, #record.lines do
-      vim.list_extend(matches, record.matches_by_line[lnum] or {})
-      if limit and #matches >= limit then
-        matches = vim.list_slice(matches, 1, limit)
-        state.matches = matches
-        return matches
-      end
+    local list = record_matches(record)
+    if limit and #matches + #list >= limit then
+      vim.list_extend(matches, list, 1, limit - #matches)
+      state.matches = matches
+      return matches
     end
+    vim.list_extend(matches, list)
   end
   state.matches = matches
   return matches
 end
 
 local function scan(state, pattern, generation, done, progress, progress_limit)
-  for _, record in ipairs(state.files) do record.matches_by_line = {} end
+  for _, record in ipairs(state.files) do record.matches_by_line, record.flat = {}, {} end
   local next_file, active, finished, last_progress = 1, 0, false, 0
   local function alive() return not finished and generation == state.search_generation end
   local function publish()
@@ -157,7 +185,7 @@ local function scan(state, pattern, generation, done, progress, progress_limit)
       source(record, function(lines, _, stat, from_disk)
         if finished or generation ~= state.search_generation then return end
         if not lines then
-          record.lines, record.matches_by_line = {}, {}
+          record.lines, record.matches_by_line, record.flat = {}, {}, {}
           active = active - 1
           publish()
           if next_file > #state.files and active == 0 then finish() else pump() end
@@ -233,7 +261,7 @@ function M.search(state, config, done, progress)
     state.matches = {}
     return done({}, nil, generation)
   end
-  if pattern:find("\n", 1, true) or pattern:find([[\_]], 1, true) then
+  if engine.multiline(pattern) then
     return done({}, "multiline patterns are not supported", generation)
   end
   local regex_err = engine.validate(pattern)
@@ -272,7 +300,7 @@ function M.refresh(state, changes)
           if line then
             local found, err, clean = scan_line(record, lnum, line, pattern)
             if not found then return nil, err end
-            record.lines[lnum], record.matches_by_line[lnum] = clean, found
+            record.lines[lnum], record.matches_by_line[lnum], record.flat = clean, found, nil
           end
         end
         record.from_disk = false

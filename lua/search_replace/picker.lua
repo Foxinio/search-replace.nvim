@@ -76,9 +76,8 @@ function M.confirm(message)
   return vim.fn.confirm(message, "&Yes\n&No", 2) == 1
 end
 
-local function summary(result, global)
-  local parts = { ("%s %s in %s"):format(global and "Rewrote" or "Replaced",
-    plural(result.applied, global and "line" or "occurrence"),
+local function summary(result)
+  local parts = { ("Replaced %s in %s"):format(plural(result.applied, "occurrence"),
     plural(vim.tbl_count(result.changes or {}), "file")) }
   if result.stale > 0 then parts[#parts + 1] = ("skipped %d stale"):format(result.stale) end
   if result.failed > 0 then parts[#parts + 1] = ("%d failed"):format(result.failed) end
@@ -140,15 +139,10 @@ local function previewer(state)
         vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, { "Search error:", match.error })
         return
       end
-      local lines, first
-      if state.mode == "search" then
-        lines, first = current_lines(state, match, config.values.preview.context)
-      else
-        lines, first = project.lines(state, match.filename), 1
-      end
+      -- Both modes show preview.context lines around the match, not the file.
+      local lines, first = current_lines(state, match, config.values.preview.context)
       if not lines then
-        local reason = state.mode == "search" and first or "missing cached file"
-        vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, { "Preview unavailable: " .. reason })
+        vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, { "Preview unavailable: " .. first })
         return
       end
       local line = lines[match.lnum - first + 1]
@@ -163,25 +157,30 @@ local function previewer(state)
         return
       end
       local computed, err = engine.compute(state.pattern, state.replacement, match, line, state.flags.global)
-      local out = {}
+      local out, highlights = {}, {}
       for index, text in ipairs(lines) do
         local lnum = first + index - 1
         if lnum == match.lnum then
-          out[#out + 1] = ("-%d %s"):format(lnum, text)
+          out[#out + 1], highlights[#out + 1] = ("-%d %s"):format(lnum, text), "DiffDelete"
           if computed then
             for _, replacement_line in ipairs(vim.split(computed.new_line, "\r", { plain = true })) do
-              out[#out + 1] = ("+%d %s"):format(lnum, replacement_line:gsub("\n", "\0"))
+              out[#out + 1], highlights[#out + 1] = ("+%d %s"):format(lnum, replacement_line:gsub("\n", "\0")), "DiffAdd"
             end
           else
-            out[#out + 1] = "! " .. err
+            out[#out + 1], highlights[#out + 1] = "! " .. err, "ErrorMsg"
           end
         else
           out[#out + 1] = (" %d %s"):format(lnum, text)
         end
       end
       vim.api.nvim_buf_set_lines(self.state.bufnr, 0, -1, false, out)
-      vim.bo[self.state.bufnr].filetype = "diff"
-      vim.schedule(function() pcall(vim.api.nvim_win_set_cursor, self.state.winid, { match.lnum, 0 }) end)
+      -- Highlight the diff lines directly: setting filetype=diff on every
+      -- cursor move re-ran FileType autocommands.
+      for row, group in pairs(highlights) do
+        vim.api.nvim_buf_set_extmark(self.state.bufnr, preview_ns, row - 1, 0, { line_hl_group = group })
+      end
+      local row = match.lnum - first + 1
+      vim.schedule(function() pcall(vim.api.nvim_win_set_cursor, self.state.winid, { row, 0 }) end)
     end,
   })
   local preview = result.preview
@@ -330,7 +329,7 @@ local function open(opts, search_config, editor)
       vim.notify(result.error, vim.log.levels.ERROR)
     else
       local level = (result.stale > 0 or result.failed > 0) and vim.log.levels.WARN or vim.log.levels.INFO
-      vim.notify(summary(result, state.flags.global), level)
+      vim.notify(summary(result), level)
     end
     if result.stale > 0 then
       -- Positions are unknown until the new search: keep what was not replaced.
@@ -468,6 +467,11 @@ function M.open(opts)
   local cwd, cwd_err = shared.normalize_root(opts.cwd)
   if not cwd then return fail(cwd_err) end
   local mappings = config.values.mappings.i
+  -- The typed flags; editable-telescope clears the text when a preset sets
+  -- the flags, so fall back to formatting the parsed ones.
+  local function args_text(editor)
+    return editor.cmd_args_text or shared.format(editor.cmd_args or {})
+  end
   telescope.extensions.editable.editable_picker({
     picker_opts = opts,
     initial_state = {
@@ -485,9 +489,9 @@ function M.open(opts)
       end
       return args.parse(input)
     end,
-    format_cmd_args = function(_, editor) return editor.cmd_args_text end,
+    format_cmd_args = function(_, editor) return args_text(editor) end,
     prompt_title = function(editor)
-      return "Search and replace — " .. vim.fs.normalize(editor.cwd) .. " [" .. editor.cmd_args_text .. "]"
+      return "Search and replace — " .. vim.fs.normalize(editor.cwd) .. " [" .. args_text(editor) .. "]"
     end,
     open = function(editor, picker_opts) open(picker_opts, search_config, editor) end,
   })
