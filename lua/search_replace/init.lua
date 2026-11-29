@@ -5,7 +5,7 @@ function M.setup(opts)
 end
 
 function M.open(opts)
-  require("search_replace.picker").open(opts)
+  return require("search_replace.picker").open(opts)
 end
 
 return M

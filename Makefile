@@ -4,9 +4,9 @@ DEPS := nvim-telescope/telescope.nvim nvim-lua/plenary.nvim Foxinio/editable-tel
 # EDITABLE_TELESCOPE_PATH overrides editable-telescope alone.
 export DEPS_DIR EDITABLE_TELESCOPE_PATH
 
-.PHONY: check test integration smoke deps
+.PHONY: check test integration smoke usability deps
 
-check: test integration smoke
+check: test integration smoke usability
 
 test:
 	$(NVIM) --headless -u tests/minimal_init.lua -l tests/domain.lua
@@ -17,6 +17,9 @@ integration:
 
 smoke:
 	$(NVIM) --headless -u tests/minimal_init.lua -l tests/smoke.lua
+
+usability:
+	$(NVIM) --headless -u tests/minimal_init.lua -l tests/usability.lua
 
 deps:
 	@mkdir -p .deps
