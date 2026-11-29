@@ -169,6 +169,8 @@ match highlighted, so very long lines stay readable.
 
 ## Behavior
 
+- 'ignorecase' and 'smartcase' apply as they do for `/` and `:s`: with both
+  set, a pattern containing an uppercase letter matches case-sensitively.
 - Matching uses `matchstrpos()` and replacement uses `substitute()` with the
   same Vim pattern. Effective `\zs`/`\ze` ranges, captures, magic/case modifiers,
   UTF-8 byte positions, and zero-width matches therefore retain Vim semantics.
